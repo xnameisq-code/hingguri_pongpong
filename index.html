@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>페어(정실) 소개표 생성기</title>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Nanum+Pen+Script&family=Gaegu&family=Gowun+Dodum&family=Hahmlet&family=Nanum+Gothic&family=Noto+Sans+KR&family=Sunflower:wght@300&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-main: #FDEDED; --bg-card: #ffffff; --text-primary: #4a4a4a;
+            --text-secondary: #7a7a7a; --accent-color: #F875AA; --accent-sub: #AEDEFC;
+            --border-color: #EDFFF0; --main-font: 'Noto Sans KR', sans-serif;
+            --name-font: 'Dancing Script', 'Nanum Pen Script', cursive;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { display: flex; height: 100vh; font-family: var(--main-font); background: #f0f0f0; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-thumb { background: var(--accent-color); border-radius: 4px; }
+
+        /* Left Panel */
+        .control-panel { width: 450px; background: #fff; padding: 20px; overflow-y: auto; border-right: 2px solid var(--accent-color); display: flex; flex-direction: column; gap: 20px; flex-shrink: 0; }
+        .control-panel h2 { margin-bottom: 15px; color: var(--accent-color); }
+        .tab-buttons { display: flex; gap: 5px; margin-bottom: 15px; }
+        .tab-btn { flex: 1; padding: 10px; border: none; background: #eee; cursor: pointer; font-family: var(--main-font); font-weight: bold; transition: 0.3s; border-radius: 8px 8px 0 0; }
+        .tab-btn.active { background: var(--accent-color); color: white; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .input-group { margin-bottom: 15px; border-bottom: 1px dashed #ddd; padding-bottom: 15px; }
+        .input-group label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 0.9rem; color: var(--text-primary); }
+        .input-group input, .input-group select, .input-group textarea { width: 100%; padding: 8px; border: 1px solid #ddd; border-radius: 5px; font-family: var(--main-font); }
+        .input-group textarea { resize: vertical; min-height: 60px; }
+        
+        .bg-control { display: flex; align-items: center; gap: 10px; }
+        .bg-control input[type=range] { flex: 1; }
+
+        .file-upload-btn { display: inline-block; padding: 8px 12px; background: var(--accent-sub); color: var(--text-primary); border-radius: 5px; cursor: pointer; font-size: 0.9rem; transition: 0.2s; text-align: center; }
+        .file-upload-btn:hover { filter: brightness(0.9); }
+        .theme-buttons { display: flex; flex-wrap: wrap; gap: 5px; }
+        .theme-btn { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #ddd; cursor: pointer; }
+        .download-btn { width: 100%; padding: 12px; background: var(--accent-color); color: white; border: none; border-radius: 8px; font-size: 1.1rem; font-weight: bold; cursor: pointer; margin-top: 10px; }
+        .download-btn:hover { filter: brightness(1.1); }
+
+        /* Right Preview */
+        .preview-area { flex: 1; padding: 40px; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 40px; background-color: #e5e5e5; }
+        
+        /* 캔버스 사이즈 통일 및 고정 */
+        .canvas-container {
+            width: 900px; /* 고정 너비 */
+            height: 850px; /* 고정 높이 */
+            background-color: var(--bg-main); border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1); padding: 30px; position: relative; overflow: hidden;
+            border: 4px solid var(--bg-card);
+            font-family: var(--main-font); color: var(--text-primary);
+            flex-shrink: 0; /* 줄어들지 않음 */
+        }
+
+        .canvas-bg-img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-size: cover; background-position: center; z-index: 0; }
+        .canvas-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(255,255,255,0.5); z-index: 1; backdrop-filter: blur(5px); }
+        
+        .canvas-content-wrapper {
+            position: relative; z-index: 2; display: flex; gap: 20px; width: 100%; height: 100%;
+        }
+
+        /* Layouts */
+        .side-column { flex: 1; display: flex; flex-direction: column; gap: 15px; height: 100%; }
+        
+        .center-image-box {
+            flex: 0 0 340px; height: 100%; background: var(--bg-card); border-radius: 15px; overflow: hidden;
+            position: relative; border: 3px solid var(--accent-color); box-shadow: 5px 5px 15px rgba(0,0,0,0.05);
+        }
+        
+        /* [수정] 이미지가 늘어나는 것을 방지하기 위해 background-image로 처리할 클래스 */
+        .custom-img-bg {
+            width: 100%; height: 100%;
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            background-color: #ddd; /* 로딩 전 색상 */
+        }
+        /* 메인 이미지는 클릭 가능해야 함 */
+        .clickable-img { cursor: crosshair; }
+
+        .info-box-card {
+            background: var(--bg-card); padding: 15px; border-radius: 15px;
+            box-shadow: 2px 2px 10px rgba(0,0,0,0.03); border: 2px solid var(--border-color);
+            display: flex; flex-direction: column; gap: 10px;
+        }
+        .header-card { background: var(--accent-sub); color: var(--text-primary); align-items: center; text-align: center; }
+        
+        .header-card h1, .pair-header { 
+            font-family: var(--name-font); font-size: 2.5rem; color: var(--accent-color); margin: 0; line-height: 1.2; 
+            text-shadow: 1px 1px 0px #fff;
+        }
+        
+        .face-type-tag {
+            background: var(--bg-card); color: var(--accent-color); padding: 5px 12px;
+            border-radius: 15px; font-weight: bold; font-size: 0.9rem; display: inline-block; border: 2px solid var(--accent-color);
+        }
+
+        .info-grid-card { display: grid; grid-template-columns: 1fr; gap: 10px; }
+        .info-item { display: flex; flex-direction: column; gap: 3px; }
+        .info-label { font-weight: bold; color: var(--accent-color); font-size: 0.85rem; display: flex; align-items: center; gap: 5px; }
+        .info-value { 
+            background: var(--bg-main); padding: 8px; border-radius: 8px; font-size: 0.95rem; 
+            min-height: 35px; display: block; white-space: pre-wrap; word-break: break-all; line-height: 1.4;
+        }
+
+        .snapshot-container { display: flex; gap: 8px; flex: 1; min-height: 180px; }
+        .snapshot-card {
+            flex: 1; background: var(--bg-main); border-radius: 15px; overflow: hidden;
+            border: 2px solid var(--accent-sub); position: relative;
+        }
+
+        .ld-card { flex: 1; min-height: 100px; }
+        .ld-title { font-weight: bold; margin-bottom: 5px; display: flex; align-items: center; gap: 5px; font-size: 0.9rem; }
+        .like-title { color: #FF6B6B; } .dislike-title { color: #6B7FFF; }
+        .ld-content { 
+            flex: 1; background: var(--bg-main); border-radius: 8px; padding: 8px; 
+            overflow: hidden; font-size: 0.9rem; white-space: pre-wrap; word-break: break-all;
+        }
+        
+        .color-palette-heart-container {
+            display: flex; flex-direction: column; gap: 10px;
+            background: var(--bg-card); padding: 15px; border-radius: 15px; border: 2px solid var(--border-color);
+        }
+        .palette-title { font-weight: bold; color: var(--accent-color); font-size: 0.9rem; text-align: center; margin-bottom: 5px; }
+        .heart-palette-grid { display: flex; justify-content: space-around; align-items: center; }
+        .heart-swatch-box { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+        
+        /* [수정] 마스킹 대신 폰트 아이콘 사용 */
+        .heart-icon {
+            font-size: 38px; /* 크기 조절 */
+            color: #ddd; /* 초기 색상 */
+            transition: color 0.3s;
+            filter: drop-shadow(1px 1px 0 var(--accent-sub)); /* 테두리 효과 대체 */
+        }
+        .color-code-text-sm { font-family: monospace; font-size: 0.75rem; color: var(--text-secondary); }
+
+        /* Pair Layout */
+        .pair-left-col { flex: 0 0 320px; display: flex; flex-direction: column; gap: 20px; }
+        .couple-photo-frame {
+            flex: 2; background: var(--bg-card); padding: 10px; border-radius: 20px;
+            transform: rotate(-2deg); box-shadow: 5px 10px 20px rgba(0,0,0,0.1); border: 2px solid var(--accent-color);
+            margin: 10px; /* 잘림 방지 여백 */
+        }
+        .couple-photo-inner { width: 100%; height: 90%; border-radius: 15px; overflow: hidden; background: #eee; }
+        .couple-photo-caption { text-align: center; margin-top: 10px; font-weight: bold; color: var(--accent-color); }
+
+        .relationship-check-card { flex: 1; background: var(--bg-card); padding: 15px; border-radius: 15px; border: 2px solid var(--border-color); }
+        .rel-title { font-weight: bold; color: var(--accent-color); margin-bottom: 10px; text-align: center; }
+        .rel-options { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+        .rel-option {
+            padding: 5px 10px; background: var(--bg-main); border-radius: 12px; font-size: 0.85rem;
+            border: 1px solid var(--accent-sub); opacity: 0.6;
+        }
+        .rel-option.checked { background: var(--accent-color); color: white; opacity: 1; border: none; box-shadow: 2px 2px 5px rgba(0,0,0,0.1); }
+
+        .pair-right-col {
+            flex: 1; display: flex; flex-direction: column; gap: 15px; background: var(--bg-card);
+            padding: 25px; border-radius: 20px; border: 2px solid var(--border-color);
+            height: 100%;
+        }
+        .pair-header {
+            text-align: center; font-size: 2rem; font-weight: bold; color: var(--accent-color);
+            border-bottom: 2px dashed var(--accent-sub); padding-bottom: 10px; font-family: var(--name-font);
+        }
+        
+        .chat-section { display: flex; flex-direction: column; gap: 12px; flex: 1; overflow-y: auto; }
+        .chat-bubble-row { display: flex; align-items: flex-start; gap: 8px; }
+        .chat-bubble-row.user-side { flex-direction: row-reverse; }
+        .chat-profile {
+            width: 50px; height: 50px; border-radius: 50%; background: #ddd; overflow: hidden; border: 2px solid var(--accent-color); flex-shrink: 0;
+        }
+        .chat-bubble {
+            background: var(--bg-main); padding: 12px 18px; border-radius: 15px;
+            position: relative; max-width: 85%; line-height: 1.4; font-size: 0.95rem;
+            white-space: pre-wrap; word-break: break-all;
+        }
+        .char-side .chat-bubble { border-top-left-radius: 0; background: var(--accent-sub); color: var(--text-primary); }
+        .user-side .chat-bubble { border-top-right-radius: 0; background: var(--accent-color); color: white; }
+
+        .qna-box-card { background: var(--bg-main); padding: 12px; border-radius: 12px; border: 1px solid var(--accent-sub); }
+        .qna-q { font-weight: bold; color: var(--accent-color); margin-bottom: 3px; display: flex; align-items: center; gap: 8px; font-size: 0.9rem;}
+        .qna-a { padding-left: 25px; font-size: 0.95rem; white-space: pre-wrap; word-break: break-all; }
+
+        .footer-credit { position: absolute; bottom: 10px; right: 20px; font-size: 0.7rem; color: var(--text-secondary); opacity: 0.7; font-weight: bold; z-index: 5;}
+        #picker-canvas { display: none; }
+    </style>
+</head>
+<body>
+
+<canvas id="picker-canvas"></canvas>
+
+<div class="control-panel">
+    <h2>설정 및 입력</h2>
+    <div class="tab-buttons">
+        <button class="tab-btn active" onclick="openTab('tab-char')">캐릭터</button>
+        <button class="tab-btn" onclick="openTab('tab-user')">사용자</button>
+        <button class="tab-btn" onclick="openTab('tab-pair')">페어 특징</button>
+        <button class="tab-btn" onclick="openTab('tab-settings')"><i class="fas fa-cog"></i></button>
+    </div>
+
+    <div id="tab-char" class="tab-content active">
+        <div class="input-group">
+            <label>배경 이미지 & 불투명도</label>
+            <div class="bg-control">
+                <label class="file-upload-btn" style="flex:1"><input type="file" accept="image/*" style="display: none;" onchange="loadBg(event, 'char-bg')">🖼️ 배경 업로드</label>
+                <input type="range" min="0" max="1" step="0.1" value="0.5" oninput="$('#char-overlay').css('background-color', `rgba(255,255,255,${this.value})`)">
+            </div>
+        </div>
+        <div class="input-group">
+            <label>메인 이미지 (클릭해서 색상 추출)</label>
+            <label class="file-upload-btn" style="width:100%;"><input type="file" accept="image/*" style="display: none;" onchange="loadImage(event, 'char-main-img', true)"><i class="fas fa-upload"></i> 메인 이미지 업로드</label>
+        </div>
+        <div class="input-group">
+            <label>스냅샷 (세로 사진 3장)</label>
+            <div style="display:flex; gap:5px;">
+                <label class="file-upload-btn" style="flex:1"><input type="file" accept="image/*" style="display: none;" onchange="loadImage(event, 'char-snap-1')">1</label>
+                <label class="file-upload-btn" style="flex:1"><input type="file" accept="image/*" style="display: none;" onchange="loadImage(event, 'char-snap-2')">2</label>
+                <label class="file-upload-btn" style="flex:1"><input type="file" accept="image/*" style="display: none;" onchange="loadImage(event, 'char-snap-3')">3</label>
+            </div>
+        </div>
+        <div class="input-group"><label>이름</label><input type="text" id="in-char-name" oninput="updateText('in-char-name', 'view-char-name')"></div>
+        <div class="input-group"><label>얼굴상</label><select id="in-char-face" onchange="updateText('in-char-face', 'view-char-face')"><option>🐶 강아지상</option><option>🐱 고양이상</option><option>🐰 토끼상</option><option>🐍 뱀상</option><option>🐻 곰상</option><option>그 외</option></select></div>
+        <div class="input-group"><label>성격</label><textarea id="in-char-personality" oninput="updateText('in-char-personality', 'view-char-personality')"></textarea></div>
+        <div class="input-group" style="display: flex; gap: 10px;">
+            <div style="flex:1"><label>키</label><input type="text" id="in-char-height" oninput="updateText('in-char-height', 'view-char-height')"></div>
+            <div style="flex:1"><label>취미</label><textarea id="in-char-hobby" oninput="updateText('in-char-hobby', 'view-char-hobby')"></textarea></div>
+        </div>
+        <div class="input-group"><label>포인트</label><textarea id="in-char-point" oninput="updateText('in-char-point', 'view-char-point')"></textarea></div>
+        <div class="input-group"><label>이걸 좋아해!</label><textarea id="in-char-like" oninput="updateText('in-char-like', 'view-char-like')"></textarea></div>
+        <div class="input-group"><label>이건 별로야!</label><textarea id="in-char-dislike" oninput="updateText('in-char-dislike', 'view-char-dislike')"></textarea></div>
+        <button class="download-btn" onclick="downloadImage('canvas-char', 'character_intro.png')">저장하기</button>
+    </div>
+
+    <div id="tab-user" class="tab-content">
+        <div class="input-group">
+            <label>배경 이미지 & 불투명도</label>
+            <div class="bg-control">
+                <label class="file-upload-btn" style="flex:1"><input type="file" accept="image/*" style="display: none;" onchange="loadBg(event, 'user-bg')">🖼️ 배경 업로드</label>
+                <input type="range" min="0" max="1" step="0.1" value="0.5" oninput="$('#user-overlay').css('background-color', `rgba(255,255,255,${this.value})`)">
+            </div>
+        </div>
+         <div class="input-group">
+            <label>메인 이미지 (클릭해서 색상 추출)</label>
+            <label class="file-upload-btn" style="width:100%;"><input type="file" accept="image/*" style="display: none;" onchange="loadImage(event, 'user-main-img', true)"><i class="fas fa-upload"></i> 업로드</label>
+        </div>
+        <div class="input-group">
+            <label>스냅샷 (세로 사진 3장)</label>
+            <div style="display:flex; gap:5px;">
+                <label class="file-upload-btn" style="flex:1"><input type="file" accept="image/*" style="display: none;" onchange="loadImage(event, 'user-snap-1')">1</label>
+                <label class="file-upload-btn" style="flex:1"><input type="file" accept="image/*" style="display: none;" onchange="loadImage(event, 'user-snap-2')">2</label>
+                <label class="file-upload-btn" style="flex:1"><input type="file" accept="image/*" style="display: none;" onchange="loadImage(event, 'user-snap-3')">3</label>
+            </div>
+        </div>
+        <div class="input-group"><label>이름</label><input type="text" id="in-user-name" oninput="updateText('in-user-name', 'view-user-name')"></div>
+        <div class="input-group"><label>얼굴상</label><select id="in-user-face" onchange="updateText('in-user-face', 'view-user-face')"><option>🐶 강아지상</option><option>🐱 고양이상</option><option>🐰 토끼상</option><option>🐍 뱀상</option><option>🐻 곰상</option><option>그 외</option></select></div>
+        <div class="input-group"><label>성격</label><textarea id="in-user-personality" oninput="updateText('in-user-personality', 'view-user-personality')"></textarea></div>
+        <div class="input-group" style="display: flex; gap: 10px;">
+            <div style="flex:1"><label>키</label><input type="text" id="in-user-height" oninput="updateText('in-user-height', 'view-user-height')"></div>
+            <div style="flex:1"><label>취미</label><textarea id="in-user-hobby" oninput="updateText('in-user-hobby', 'view-user-hobby')"></textarea></div>
+        </div>
+        <div class="input-group"><label>포인트</label><textarea id="in-user-point" oninput="updateText('in-user-point', 'view-user-point')"></textarea></div>
+        <div class="input-group"><label>이걸 좋아해!</label><textarea id="in-user-like" oninput="updateText('in-user-like', 'view-user-like')"></textarea></div>
+        <div class="input-group"><label>이건 별로야!</label><textarea id="in-user-dislike" oninput="updateText('in-user-dislike', 'view-user-dislike')"></textarea></div>
+        <button class="download-btn" onclick="downloadImage('canvas-user', 'user_intro.png')">저장하기</button>
+    </div>
+
+    <div id="tab-pair" class="tab-content">
+        <div class="input-group">
+            <label>배경 이미지 & 불투명도</label>
+            <div class="bg-control">
+                <label class="file-upload-btn" style="flex:1"><input type="file" accept="image/*" style="display: none;" onchange="loadBg(event, 'pair-bg')">🖼️ 배경 업로드</label>
+                <input type="range" min="0" max="1" step="0.1" value="0.5" oninput="$('#pair-overlay').css('background-color', `rgba(255,255,255,${this.value})`)">
+            </div>
+        </div>
+        <div class="input-group">
+            <label>커플 사진</label>
+            <label class="file-upload-btn"><input type="file" accept="image/*" style="display: none;" onchange="loadImage(event, 'pair-main-img')"><i class="fas fa-upload"></i> 업로드</label>
+        </div>
+        <div class="input-group"><label>언제 만났나요?</label><textarea id="in-pair-met" oninput="updateText('in-pair-met', 'view-pair-met')"></textarea></div>
+        <div class="input-group">
+            <label>현재 관계</label>
+            <div style="display: flex; flex-wrap: wrap; gap: 5px;">
+                <label><input type="radio" name="relStatus" value="혐관" onclick="updateRel(this)">혐관</label>
+                <label><input type="radio" name="relStatus" value="애증" onclick="updateRel(this)">애증</label>
+                <label><input type="radio" name="relStatus" value="썸" onclick="updateRel(this)">썸</label>
+                <label><input type="radio" name="relStatus" value="쌈" onclick="updateRel(this)">쌈</label>
+                <label><input type="radio" name="relStatus" value="부부" onclick="updateRel(this)">부부</label>
+                <label><input type="radio" name="relStatus" value="연인" onclick="updateRel(this)" checked>연인</label>
+                <label><input type="radio" name="relStatus" value="친구" onclick="updateRel(this)">친구</label>
+                <label><input type="radio" name="relStatus" value="동료" onclick="updateRel(this)">동료</label>
+                <label><input type="radio" name="relStatus" value="가족" onclick="updateRel(this)">가족</label>
+                <label><input type="radio" name="relStatus" value="그 외" onclick="updateRel(this)">그 외</label>
+            </div>
+        </div>
+        <h3>대화형 요소</h3>
+        <div class="input-group">
+             <label>프로필 사진 설정</label>
+             <div style="display:flex; gap:10px;">
+                <label class="file-upload-btn" style="flex:1"><input type="file" accept="image/*" style="display: none;" onchange="loadImage(event, 'chat-char-img1', false, ['chat-char-img2', 'chat-char-img3'])">캐릭터</label>
+                <label class="file-upload-btn" style="flex:1"><input type="file" accept="image/*" style="display: none;" onchange="loadImage(event, 'chat-user-img1', false, ['chat-user-img2', 'chat-user-img3'])">사용자</label>
+             </div>
+        </div>
+        <div class="input-group"><label>서로를 잘 표현하는 말</label><textarea placeholder="캐릭터" oninput="updateText(this.id, 'view-chat-expr-char')" id="in-chat-expr-char" style="margin-bottom: 5px;"></textarea><textarea placeholder="사용자" oninput="updateText(this.id, 'view-chat-expr-user')" id="in-chat-expr-user"></textarea></div>
+        <div class="input-group"><label>애칭</label><textarea placeholder="캐릭터가 부르는 애칭" oninput="updateText(this.id, 'view-chat-nick-char')" id="in-chat-nick-char" style="margin-bottom: 5px;"></textarea><textarea placeholder="사용자가 부르는 애칭" oninput="updateText(this.id, 'view-chat-nick-user')" id="in-chat-nick-user"></textarea></div>
+        <div class="input-group"><label>가장 좋아하는 신체 부위</label><textarea placeholder="캐릭터" oninput="updateText(this.id, 'view-chat-body-char')" id="in-chat-body-char" style="margin-bottom: 5px;"></textarea><textarea placeholder="사용자" oninput="updateText(this.id, 'view-chat-body-user')" id="in-chat-body-user"></textarea></div>
+        <button class="download-btn" onclick="downloadImage('canvas-pair', 'pair_characteristics.png')">저장하기</button>
+    </div>
+
+    <div id="tab-settings" class="tab-content">
+        <div class="input-group">
+            <label>테마 색상</label>
+            <div class="theme-buttons">
+                <div class="theme-btn" style="background: #F875AA;" onclick="setTheme('솜사탕')"></div>
+                <div class="theme-btn" style="background: #C9B59C;" onclick="setTheme('헤이즐넛')"></div>
+                <div class="theme-btn" style="background: #9AA6B2;" onclick="setTheme('새벽공기')"></div>
+                <div class="theme-btn" style="background: #A294F9;" onclick="setTheme('라벤더우유')"></div>
+            </div>
+        </div>
+        <div class="input-group">
+            <label>폰트 선택</label>
+            <select onchange="setFont(this.value)"><option value="'Noto Sans KR', sans-serif">Noto Sans KR</option><option value="'Gowun Dodum', sans-serif">고운 돋움</option><option value="'Nanum Gothic', sans-serif">나눔 고딕</option><option value="'Hahmlet', serif">함렛</option><option value="'Sunflower', sans-serif">해바라기</option><option value="'Gaegu', cursive">개구쟁이</option></select>
+        </div>
+    </div>
+</div>
+
+<div class="preview-area">
+    <div id="canvas-char" class="canvas-container" style="display:flex;">
+        <div id="char-bg" class="canvas-bg-img"></div>
+        <div id="char-overlay" class="canvas-overlay"></div>
+        
+        <div class="canvas-content-wrapper">
+            <div class="side-column">
+                <div class="info-box-card header-card">
+                    <h1 id="view-char-name">캐릭터 이름</h1><div class="face-type-tag" id="view-char-face">🐶 강아지상</div>
+                </div>
+                <div class="info-box-card">
+                    <div class="info-grid-card">
+                        <div class="info-item"><span class="info-label"><i class="fas fa-star"></i> 성격</span><div class="info-value" id="view-char-personality">입력해주세요</div></div>
+                        <div class="info-item"><span class="info-label"><i class="fas fa-ruler-vertical"></i> 키/취미</span><div class="info-value"><span id="view-char-height">000cm</span> / <span id="view-char-hobby">취미</span></div></div>
+                        <div class="info-item"><span class="info-label"><i class="fas fa-bullseye"></i> 포인트</span><div class="info-value" id="view-char-point">입력해주세요</div></div>
+                    </div>
+                </div>
+                <div class="snapshot-container">
+                    <div class="snapshot-card"><div id="char-snap-1" class="custom-img-bg"></div></div>
+                    <div class="snapshot-card"><div id="char-snap-2" class="custom-img-bg"></div></div>
+                    <div class="snapshot-card"><div id="char-snap-3" class="custom-img-bg"></div></div>
+                </div>
+            </div>
+            <div class="center-image-box"><div id="char-main-img" class="custom-img-bg clickable-img"></div></div>
+            <div class="side-column">
+                 <div class="color-palette-heart-container">
+                    <div class="palette-title">COLOR PALETTE</div>
+                    <div class="heart-palette-grid">
+                        <div class="heart-swatch-box"><i class="fas fa-heart heart-icon" id="char-swatch-1"></i><div class="color-code-text-sm" id="char-code-1">#??????</div></div>
+                        <div class="heart-swatch-box"><i class="fas fa-heart heart-icon" id="char-swatch-2"></i><div class="color-code-text-sm" id="char-code-2">#??????</div></div>
+                        <div class="heart-swatch-box"><i class="fas fa-heart heart-icon" id="char-swatch-3"></i><div class="color-code-text-sm" id="char-code-3">#??????</div></div>
+                    </div>
+                </div>
+                <div class="info-box-card ld-card">
+                    <div class="ld-title like-title"><i class="fas fa-heart"></i> 이걸 좋아해!</div><div class="ld-content" id="view-char-like">내용을 입력하세요.</div>
+                </div>
+                <div class="info-box-card ld-card">
+                    <div class="ld-title dislike-title"><i class="fas fa-times-circle"></i> 이건 별로야!</div><div class="ld-content" id="view-char-dislike">내용을 입력하세요.</div>
+                </div>
+            </div>
+        </div>
+        <div class="footer-credit">MADE BY CODE ｜ @100D0R</div>
+    </div>
+
+    <div id="canvas-user" class="canvas-container" style="display:none;">
+        <div id="user-bg" class="canvas-bg-img"></div>
+        <div id="user-overlay" class="canvas-overlay"></div>
+        
+        <div class="canvas-content-wrapper">
+            <div class="side-column">
+                <div class="info-box-card header-card">
+                    <h1 id="view-user-name">사용자 이름</h1><div class="face-type-tag" id="view-user-face">🐰 토끼상</div>
+                </div>
+                <div class="info-box-card">
+                    <div class="info-grid-card">
+                        <div class="info-item"><span class="info-label"><i class="fas fa-star"></i> 성격</span><div class="info-value" id="view-user-personality">입력해주세요</div></div>
+                        <div class="info-item"><span class="info-label"><i class="fas fa-ruler-vertical"></i> 키/취미</span><div class="info-value"><span id="view-user-height">000cm</span> / <span id="view-user-hobby">취미</span></div></div>
+                        <div class="info-item"><span class="info-label"><i class="fas fa-bullseye"></i> 포인트</span><div class="info-value" id="view-user-point">입력해주세요</div></div>
+                    </div>
+                </div>
+                <div class="snapshot-container">
+                    <div class="snapshot-card"><div id="user-snap-1" class="custom-img-bg"></div></div>
+                    <div class="snapshot-card"><div id="user-snap-2" class="custom-img-bg"></div></div>
+                    <div class="snapshot-card"><div id="user-snap-3" class="custom-img-bg"></div></div>
+                </div>
+            </div>
+            <div class="center-image-box"><div id="user-main-img" class="custom-img-bg clickable-img"></div></div>
+            <div class="side-column">
+                 <div class="color-palette-heart-container">
+                    <div class="palette-title">COLOR PALETTE</div>
+                    <div class="heart-palette-grid">
+                        <div class="heart-swatch-box"><i class="fas fa-heart heart-icon" id="user-swatch-1"></i><div class="color-code-text-sm" id="user-code-1">#??????</div></div>
+                        <div class="heart-swatch-box"><i class="fas fa-heart heart-icon" id="user-swatch-2"></i><div class="color-code-text-sm" id="user-code-2">#??????</div></div>
+                        <div class="heart-swatch-box"><i class="fas fa-heart heart-icon" id="user-swatch-3"></i><div class="color-code-text-sm" id="user-code-3">#??????</div></div>
+                    </div>
+                </div>
+                <div class="info-box-card ld-card">
+                    <div class="ld-title like-title"><i class="fas fa-heart"></i> 이걸 좋아해!</div><div class="ld-content" id="view-user-like">내용을 입력하세요.</div>
+                </div>
+                <div class="info-box-card ld-card">
+                    <div class="ld-title dislike-title"><i class="fas fa-times-circle"></i> 이건 별로야!</div><div class="ld-content" id="view-user-dislike">내용을 입력하세요.</div>
+                </div>
+            </div>
+        </div>
+        <div class="footer-credit">MADE BY CODE ｜ @100D0R</div>
+    </div>
+
+    <div id="canvas-pair" class="canvas-container" style="display:none;">
+        <div id="pair-bg" class="canvas-bg-img"></div>
+        <div id="pair-overlay" class="canvas-overlay"></div>
+        
+        <div class="canvas-content-wrapper" style="display:flex; gap:20px; width:100%; height:100%;">
+            <div class="pair-left-col">
+                <div class="couple-photo-frame">
+                    <div class="couple-photo-inner"><div id="pair-main-img" class="custom-img-bg"></div></div>
+                    <div class="couple-photo-caption">귀여워! 사랑해! 최고야!</div>
+                </div>
+                <div class="relationship-check-card">
+                    <div class="rel-title">현재 관계</div>
+                    <div class="rel-options" id="view-rel-status">
+                        <span class="rel-option">혐관</span><span class="rel-option">애증</span><span class="rel-option">썸</span><span class="rel-option">쌈</span><span class="rel-option">부부</span><span class="rel-option checked">연인</span><span class="rel-option">친구</span><span class="rel-option">동료</span><span class="rel-option">가족</span><span class="rel-option">그 외</span>
+                    </div>
+                </div>
+            </div>
+            <div class="pair-right-col">
+                <div class="pair-header">OUR STORY & TMI</div>
+                <div class="qna-box-card">
+                    <div class="qna-q"><i class="far fa-calendar-alt"></i> 우리는 언제 만났나요?</div><div class="qna-a" id="view-pair-met">입력해주세요.</div>
+                </div>
+                <div class="chat-section">
+                    <div class="qna-q"><i class="far fa-comment-dots"></i> 서로를 잘 표현하는 말</div>
+                    <div class="chat-bubble-row char-side"><div class="chat-profile"><div id="chat-char-img1" class="custom-img-bg"></div></div><div class="chat-bubble" id="view-chat-expr-char">...</div></div>
+                    <div class="chat-bubble-row user-side"><div class="chat-profile"><div id="chat-user-img1" class="custom-img-bg"></div></div><div class="chat-bubble" id="view-chat-expr-user">...</div></div>
+                     <div class="qna-q" style="margin-top: 10px;"><i class="fas fa-tags"></i> 애칭</div>
+                    <div class="chat-bubble-row char-side"><div class="chat-profile"><div id="chat-char-img2" class="custom-img-bg"></div></div><div class="chat-bubble" id="view-chat-nick-char">...</div></div>
+                     <div class="chat-bubble-row user-side"><div class="chat-profile"><div id="chat-user-img2" class="custom-img-bg"></div></div><div class="chat-bubble" id="view-chat-nick-user">...</div></div>
+                     <div class="qna-q" style="margin-top: 10px;"><i class="fas fa-hand-holding-heart"></i> 가장 좋아하는 신체 부위</div>
+                    <div class="chat-bubble-row char-side"><div class="chat-profile"><div id="chat-char-img3" class="custom-img-bg"></div></div><div class="chat-bubble" id="view-chat-body-char">...</div></div>
+                     <div class="chat-bubble-row user-side"><div class="chat-profile"><div id="chat-user-img3" class="custom-img-bg"></div></div><div class="chat-bubble" id="view-chat-body-user">...</div></div>
+                </div>
+            </div>
+        </div>
+        <div class="footer-credit">MADE BY CODE ｜ @100D0R</div>
+    </div>
+</div>
+
+<script>
+    function openTab(t){ $('.tab-content').hide(); $('.tab-btn').removeClass('active'); $('#'+t).show(); $(`button[onclick="openTab('${t}')"]`).addClass('active'); $('.canvas-container').hide(); if(t==='tab-char') $('#canvas-char').css('display','flex'); else if(t==='tab-user') $('#canvas-user').css('display','flex'); else if(t==='tab-pair') $('#canvas-pair').css('display','flex'); }
+    function updateText(i,v){ $('#'+v).text($('#'+i).val()); }
+    
+    // [수정] background-image를 변경하는 방식으로 수정
+    function loadImage(e,t,m=false,s=[]){ 
+        if(e.target.files[0]){ 
+            let url=URL.createObjectURL(e.target.files[0]); 
+            $('#'+t).css('background-image', 'url(' + url + ')');
+            // 색상 추출을 위해 원본 이미지 URL 저장
+            $('#'+t).attr('data-img-src', url);
+            
+            s.forEach(i=>$('#'+i).css('background-image', 'url(' + url + ')')); 
+            
+            if(m){ 
+                let p=t.split('-')[0]; 
+                pickCounter[p]=0; 
+                for(let i=1;i<=3;i++){ 
+                    $(`#${p}-swatch-${i}`).css('color','#ddd'); // [수정] background->color
+                    $(`#${p}-code-${i}`).text('#??????'); 
+                } 
+            } 
+        } 
+    }
+    function loadBg(e,t){ if(e.target.files[0]) $('#'+t).css('background-image', `url(${URL.createObjectURL(e.target.files[0])})`); }
+
+    // [수정] 색상 추출 로직: background div 클릭 시 가상의 이미지 객체 생성하여 추출
+    let pickCounter={char:0,user:0}; 
+    $('.clickable-img').click(function(e){ 
+        let p=this.id.split('-')[0]; 
+        let src = $(this).attr('data-img-src');
+        if(!src) return;
+
+        let tempImg = new Image();
+        tempImg.src = src;
+        tempImg.onload = function() {
+             pickCounter[p]=(pickCounter[p]%3)+1; 
+             processColorPick(e, tempImg, p, pickCounter[p], e.target);
+        }
+    });
+
+    function processColorPick(e,i,p,s, targetDiv){ 
+        let c=document.getElementById('picker-canvas'),x=c.getContext('2d'); 
+        c.width=i.naturalWidth; c.height=i.naturalHeight; 
+        try{x.drawImage(i,0,0);}catch(e){alert("보안 오류");return;} 
+        
+        let r=targetDiv.getBoundingClientRect(); 
+        let X=(e.clientX-r.left)*(i.naturalWidth/r.width);
+        let Y=(e.clientY-r.top)*(i.naturalHeight/r.height); 
+        let d=x.getImageData(X,Y,1,1).data;
+        let h="#"+((1<<24)+(d[0]<<16)+(d[1]<<8)+d[2]).toString(16).slice(1).toUpperCase(); 
+        
+        // [수정] 아이콘 색상 변경
+        $(`#${p}-swatch-${s}`).css('color',h); 
+        $(`#${p}-code-${s}`).text(h); 
+    }
+
+    function updateRel(r){ $('#view-rel-status .rel-option').removeClass('checked'); $(`#view-rel-status .rel-option:contains('${r.value}')`).addClass('checked'); }
+    const th={'솜사탕':['#FDEDED','#fff','#4a4a4a','#F875AA','#AEDEFC'],'헤이즐넛':['#F9F8F6','#EFE9E3','#5a4a42','#C9B59C','#D9CFC7'],'새벽공기':['#F8FAFC','#D9EAFD','#3e4e5e','#9AA6B2','#BCCCDC'],'라벤더우유':['#F5EFFF','#fff','#5a4a42','#A294F9','#CDC1FF']};
+    function setTheme(n){ let c=th[n]; document.documentElement.style.setProperty('--bg-main',c[0]); document.documentElement.style.setProperty('--bg-card',c[1]); document.documentElement.style.setProperty('--text-primary',c[2]); document.documentElement.style.setProperty('--accent-color',c[3]); document.documentElement.style.setProperty('--accent-sub',c[4]); }
+    function setFont(f){ document.documentElement.style.setProperty('--main-font',f); }
+    
+    function downloadImage(id,name){ 
+        window.scrollTo(0,0);
+        let el=document.getElementById(id), clone=el.cloneNode(true);
+        $(clone).css({
+            position:'fixed', top:'0', left:'0', zIndex:'-9999', margin:0, boxShadow:'none', border:'none',
+            width: '900px', height: '850px', transform: 'none'
+        });
+        document.body.appendChild(clone); 
+        html2canvas(clone,{
+            scale:2, useCORS:true, allowTaint:true,
+            width: 900, height: 850, 
+            scrollX: 0, scrollY: 0
+        }).then(c=>{ 
+            let a=document.createElement('a'); a.download=name; a.href=c.toDataURL(); a.click(); 
+            document.body.removeChild(clone); 
+        }); 
+    }
+    $(document).ready(function(){ updateRel($('input[name=relStatus]:checked')[0]); });
+</script>
+</body>
+</html>
